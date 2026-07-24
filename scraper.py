@@ -232,11 +232,12 @@ class ParliamentScraper:
                         print(f"    Renamed: {old_filename} → {new_filename}")
 
                         if not document_exists(db, agenda.id, new_filename):
+                            storage_path = f"items/{agenda.number}/{new_filename}"
                             create_document(
                                 db,
                                 agenda.id,
                                 new_filename,
-                                new_path
+                                storage_path
                             )
 
                     else:
