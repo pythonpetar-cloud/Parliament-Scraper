@@ -113,12 +113,6 @@ class ParliamentScraper:
                 login_button = self.driver.find_element(By.CSS_SELECTOR, "button.btn.btn-default[type='submit']")
                 human_click(self.driver, login_button)
 
-                session_link = self.wait.until(ec.presence_of_element_located((By.CSS_SELECTOR, "a[href='#/sednice']")))
-                human_click(self.driver, session_link)
-
-                sleep(uniform(0.5, 1.5))
-                rows = self.driver.find_elements(By.CSS_SELECTOR, "tr.item-click")
-                human_click(self.driver, rows[1])
                 return
 
             except selenium.common.exceptions.TimeoutException:
@@ -128,6 +122,13 @@ class ParliamentScraper:
                 sleep(uniform(1, 3))
 
         raise Exception("All login attempts failed.")
+
+    def choose_assembly(self):
+        session_link = self.wait.until(ec.presence_of_element_located((By.CSS_SELECTOR, "a[href='#/sednice']")))
+        human_click(self.driver, session_link)
+        sleep(uniform(0.5, 1.5))
+        rows = self.driver.find_elements(By.CSS_SELECTOR, "tr.item-click")
+        human_click(self.driver, rows[1])
 
     def get_item_title(self):
         """Grab the item's title from the 'Назив' row inside the currently open item detail view."""

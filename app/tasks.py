@@ -18,6 +18,7 @@ def run_scraper(job_id):
         )
 
         bot.login()
+        bot.choose_assembly()
 
         update_job(
             db,
