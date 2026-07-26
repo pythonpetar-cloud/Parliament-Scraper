@@ -14,14 +14,33 @@ class Job(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class Assembly(Base):
+    __tablename__ = "assemblies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=lambda: datetime.now(timezone.utc))
+    agenda_items: Mapped[list["AgendaItem"]] = relationship(back_populates="assembly", cascade="all, delete-orphan")
+
+
 class AgendaItem(Base):
     __tablename__ = "agenda_items"
 
+    __table_args__ = (
+        UniqueConstraint(
+            "assembly_id",
+            "number",
+            name="uq_agenda_number_per_assembly"
+        ),
+    )
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    number: Mapped[int] = mapped_column(Integer, unique=True)
+    assembly_id: Mapped[int] = mapped_column(ForeignKey("assemblies.id"))
+    number: Mapped[int] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     documents: Mapped[list["Document"]] = relationship(back_populates="agenda_item", cascade="all, delete-orphan")
+    assembly: Mapped["Assembly"] = relationship(back_populates="agenda_items")
 
 
 class Document(Base):

@@ -1,21 +1,46 @@
 from sqlalchemy.orm import Session
-from app.models import AgendaItem, Document
+from app.models import Assembly, AgendaItem, Document
 
 
-def get_agenda_item(db: Session, number: int):
+def get_assembly(db: Session, name: str):
+    return (
+        db.query(Assembly)
+        .filter(Assembly.name == name)
+        .first()
+    )
+
+
+def create_assembly(db: Session, name: str):
+    assembly = Assembly(name=name)
+
+    db.add(assembly)
+    db.commit()
+    db.refresh(assembly)
+
+    return assembly
+
+
+def get_agenda_item(
+        db: Session,
+        assembly_id,
+        number: int
+):
     return (
         db.query(AgendaItem)
-        .filter(number == AgendaItem.number)
+        .filter(number == AgendaItem.number,
+                assembly_id == AgendaItem.assembly_id)
         .first()
     )
 
 
 def create_agenda_item(
         db: Session,
+        assembly_id: int,
         number: int,
         title: str
 ):
     agenda = AgendaItem(
+        assembly_id=assembly_id,
         number=number,
         title=title
     )
@@ -27,6 +52,7 @@ def create_agenda_item(
     return agenda
 
 
+# noinspection PyTypeChecker
 def document_exists(
         db: Session,
         agenda_item_id: int,
@@ -35,8 +61,8 @@ def document_exists(
     return (
             db.query(Document)
             .filter(
-                agenda_item_id == Document.agenda_item_id,
-                filename == Document.filename
+                Document.agenda_item_id == agenda_item_id,
+                Document.filename == filename
             )
             .first()
             is not None
