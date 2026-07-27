@@ -1,6 +1,9 @@
 from scraper import ParliamentScraper, rename_all, DOWNLOAD_PATH
 from app.status import update_job
 from app.database import SessionLocal
+from selenium.common.exceptions import (NoSuchElementException,
+                                        TimeoutException,
+                                        WebDriverException)
 
 
 def run_scraper(job_id):
@@ -9,6 +12,7 @@ def run_scraper(job_id):
 
     try:
         bot = ParliamentScraper(db)
+        bot.login()
 
         update_job(
             db,
@@ -17,7 +21,7 @@ def run_scraper(job_id):
             "Logging into parliament website"
         )
 
-        bot.login()
+        bot.choose_latest_assembly()
 
         update_job(
             db,
@@ -26,7 +30,7 @@ def run_scraper(job_id):
             "Downloading documents"
         )
 
-        bot.download_docs(db)
+        bot.download_docs()
 
         update_job(
             db,
@@ -34,7 +38,6 @@ def run_scraper(job_id):
             "finished",
             "Download complete"
         )
-
     except Exception as e:
 
         update_job(
@@ -46,8 +49,11 @@ def run_scraper(job_id):
 
     finally:
         if bot:
-            bot.logout()
-            bot.driver.quit()
-
-        rename_all(DOWNLOAD_PATH)
+            bot.logout()  # never raises, no need to wrap it
+            try:
+                bot.driver.quit()
+            except (TimeoutException, NoSuchElementException, WebDriverException) as e:
+                print(f"Exception while trying to close webdriver: {e}")
+                pass
+            rename_all(DOWNLOAD_PATH)
         db.close()
