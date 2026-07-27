@@ -19,7 +19,7 @@ class Assembly(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String, unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime,default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     agenda_items: Mapped[list["AgendaItem"]] = relationship(back_populates="assembly", cascade="all, delete-orphan")
 
 

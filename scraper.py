@@ -3,14 +3,15 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as ec
 from selenium.webdriver.common.action_chains import ActionChains
-import selenium.common.exceptions
-from sqlalchemy.orm import Session
+from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException, TimeoutException
 from time import sleep
 from random import uniform
 import os
 import re
 from dotenv import load_dotenv
-from app.documents import (
+from app.crud import (
+    get_assembly,
+    create_assembly,
     get_agenda_item,
     create_agenda_item,
     document_exists,
@@ -81,54 +82,145 @@ def sanitize_filename(name: str, max_bytes: int = 200) -> str:
 class ParliamentScraper:
     def __init__(self, db=None):
         self.db = db
+        self.start_browser()
+        self.assembly = None
+
+    def start_browser(self):
         options = uc.ChromeOptions()
-        options.add_argument("--no-sandbox")
-        options.add_argument("--disable-dev-shm-usage")
-        options.add_experimental_option("prefs", {
+        options.add_argument("--start-maximized")
+
+        prefs = {
             "download.default_directory": DOWNLOAD_PATH,
             "download.prompt_for_download": False,
-            "plugins.always_open_pdf_externally": True,
-            "profile.default_content_setting_values.automatic_downloads": 1,
-        })
+            "download.directory_upgrade": True,
+        }
 
-        self.driver = uc.Chrome(options=options, version_main=149)
+        options.add_experimental_option("prefs", prefs)
+
+        self.driver = uc.Chrome(
+            options=options,
+            version_main=149
+        )
         self.wait = WebDriverWait(self.driver, 35)
-        self.driver.get("https://esednica.novisad.rs/public/#/login")
+
+    def open_login_page(self):
+        self.driver.delete_all_cookies()
+        self.driver.get(
+            "https://esednica.novisad.rs/public/#/login"
+        )
+
+    def restart_browser(self):
+        print("Restarting browser...")
+        try:
+            self.driver.quit()
+        except Exception:
+            pass
+
+        sleep(2)
+
+        self.start_browser()
+
+        sleep(uniform(2, 4))
+
+    def check_logged_in(self):
+        try:
+            self.wait.until(
+                ec.presence_of_element_located(
+                    (By.CSS_SELECTOR, "a[href='#/sednice']")
+                )
+            )
+            return True
+
+        except (TimeoutException,
+                NoSuchElementException,
+                StaleElementReferenceException
+                ) as e:
+            print(f"Login failed: {e}")
+            return False
 
     def login(self, retries=3):
+
+        login_url = "https://esednica.novisad.rs/public/#/login"
+
         for attempt in range(1, retries + 1):
+
+            print(f"Login attempt {attempt}/{retries}")
+
             try:
-                username_input = self.driver.find_element(By.ID, "username")
+                self.driver.get(login_url)
+
+                sleep(uniform(2, 4))
+
+                username_input = self.wait.until(
+                    ec.presence_of_element_located((By.ID, "username"))
+                )
+
                 human_click(self.driver, username_input)
                 username_input.clear()
                 human_type(username_input, NAME)
+
                 sleep(uniform(0.5, 1.5))
 
                 password_input = self.driver.find_element(By.ID, "password")
+
                 human_click(self.driver, password_input)
                 password_input.clear()
                 human_type(password_input, PASSWORD)
+
                 sleep(uniform(0.5, 1.5))
 
-                login_button = self.driver.find_element(By.CSS_SELECTOR, "button.btn.btn-default[type='submit']")
+                login_button = self.driver.find_element(
+                    By.CSS_SELECTOR,
+                    "button.btn.btn-default[type='submit']"
+                )
+
                 human_click(self.driver, login_button)
 
-                return
+                # verify login succeeded
+                if self.check_logged_in():
+                    print("Login successful")
+                    return
 
-            except selenium.common.exceptions.TimeoutException:
-                print(f"Attempt {attempt}/{retries} failed — retrying...")
-                self.driver.delete_all_cookies()
-                self.driver.get("https://esednica.novisad.rs/public/#/login")
-                sleep(uniform(1, 3))
+                raise Exception("Login rejected by website")
 
-        raise Exception("All login attempts failed.")
+            except Exception as e:
+                print(f"Login failed: {e}")
 
-    def choose_assembly(self):
-        session_link = self.wait.until(ec.presence_of_element_located((By.CSS_SELECTOR, "a[href='#/sednice']")))
+                if attempt < retries:
+                    self.restart_browser()
+
+                else:
+                    raise Exception(
+                        "All login attempts failed"
+                    )
+
+    def choose_latest_assembly(self):
+        session_link = self.wait.until(
+            ec.element_to_be_clickable((By.CSS_SELECTOR, "a[href='#/sednice']"))
+        )
         human_click(self.driver, session_link)
         sleep(uniform(0.5, 1.5))
-        rows = self.driver.find_elements(By.CSS_SELECTOR, "tr.item-click")
-        human_click(self.driver, rows[1])
+
+        rows = self.wait.until(
+            ec.presence_of_all_elements_located((By.CSS_SELECTOR, "tr.item-click"))
+        )
+
+        if not rows:
+            raise Exception("No assemblies found")
+
+        latest = rows[1]
+        cells = latest.find_elements(By.TAG_NAME, "td")
+
+        name = cells[1].find_element(By.TAG_NAME, "div").text.strip()
+
+        human_click(self.driver, latest)
+
+        self.assembly = get_assembly(self.db, name)
+
+        if self.assembly is None:
+            self.assembly = create_assembly(self.db, name)
+
+        return self.assembly
 
     def get_item_title(self):
         """Grab the item's title from the 'Назив' row inside the currently open item detail view."""
@@ -145,7 +237,7 @@ class ParliamentScraper:
             "downloadPath": path
         })
 
-    def download_docs(self, db: Session, base_dir: str = DOWNLOAD_PATH):
+    def download_docs(self, base_dir: str = DOWNLOAD_PATH):
         self.wait.until(ec.presence_of_element_located((By.CSS_SELECTOR, ".td-action")))
         total_items = len(self.driver.find_elements(By.CSS_SELECTOR, ".td-action"))
         print(f"Found {total_items} items at the assembly session.")
@@ -164,10 +256,15 @@ class ParliamentScraper:
             folder_name = f"{i}. {sanitize_filename(title_text, max_bytes=200 - len(str(i)) - 1)}"
             item_folder = os.path.join(base_dir, folder_name)
             os.makedirs(item_folder, exist_ok=True)
-            agenda = get_agenda_item(db, i)
+            agenda = get_agenda_item(
+                self.db,
+                self.assembly.id,
+                i
+            )
             if agenda is None:
                 agenda = create_agenda_item(
-                    db,
+                    self.db,
+                    self.assembly.id,
                     i,
                     title_text
                 )
@@ -187,7 +284,7 @@ class ParliamentScraper:
                         f"//div[contains(@class,'panel-heading') and contains(normalize-space(text()),"
                         f"'{panel_name}')]/following-sibling::table"
                     )
-                except selenium.common.exceptions.NoSuchElementException:
+                except NoSuchElementException:
                     print(f"  No table found under '{panel_name}' for item {i}, skipping.")
                     continue
 
@@ -232,10 +329,10 @@ class ParliamentScraper:
                         os.rename(old_path, new_path)
                         print(f"    Renamed: {old_filename} → {new_filename}")
 
-                        if not document_exists(db, agenda.id, new_filename):
-                            storage_path = f"{agenda.number}/{new_filename}"
+                        if not document_exists(self.db, agenda.id, new_filename):
+                            storage_path = f"{self.assembly.id}/{agenda.number}/{new_filename}"
                             create_document(
-                                db,
+                                self.db,
                                 agenda.id,
                                 new_filename,
                                 storage_path
@@ -254,11 +351,11 @@ class ParliamentScraper:
 
     def logout(self):
         try:
-            logout_link = self.wait.until(
-                ec.element_to_be_clickable((By.XPATH, "//a[i[contains(@class,'fa-sign-out')]]"))
+            logout_button = WebDriverWait(self.driver, 5).until(
+                ec.element_to_be_clickable(
+                    (By.XPATH, "//button[contains(text(),'Logout')]")
+                )
             )
-            human_click(self.driver, logout_link)
-            sleep(uniform(1, 2))
-            print("Logged out successfully.")
-        except Exception as e1:
-            print(f"Logout failed (non-fatal): {e1}")
+            human_click(self.driver, logout_button)
+        except Exception as e:
+            print(f"Logout skipped: {e}")

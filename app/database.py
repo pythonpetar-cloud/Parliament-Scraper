@@ -1,7 +1,10 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import sessionmaker, declarative_base
+from pathlib import Path
 
-DATABASE_URL = "sqlite:///./jobs.db"
+BASE_DIR = Path(__file__).resolve().parent
+
+DATABASE_URL = f"sqlite:///{BASE_DIR / 'jobs.db'}"
 
 engine = create_engine(
     DATABASE_URL,
@@ -23,3 +26,12 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+print("DATABASE URL:", engine.url)
+print("DATABASE FILE:", Path(engine.url.database).resolve())
+
+print(
+    "TABLES:",
+    inspect(engine).get_table_names()
+)

@@ -1,8 +1,10 @@
 from scraper import ParliamentScraper, rename_all, DOWNLOAD_PATH
 from time import sleep
 from random import uniform
+from app.database import SessionLocal
 
-bot = ParliamentScraper()
+db = SessionLocal()
+bot = ParliamentScraper(db=None)
 
 try:
     bot.login()
@@ -10,6 +12,7 @@ try:
     sleep(
         uniform(0.5, 1.5)
     )
+    bot.choose_latest_assembly()
     bot.download_docs()
 
 finally:
