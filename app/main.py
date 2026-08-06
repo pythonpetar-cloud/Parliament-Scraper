@@ -31,4 +31,3 @@ def start_scraper(background_tasks: BackgroundTasks, db: Session = Depends(get_d
 @app.get("/status/{job_id}")
 def status(job_id: str, db: Session = Depends(get_db)):
     return get_job(db, job_id)
-

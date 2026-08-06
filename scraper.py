@@ -3,7 +3,10 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as ec
 from selenium.webdriver.common.action_chains import ActionChains
-from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException, TimeoutException
+from selenium.common.exceptions import (NoSuchElementException,
+                                        StaleElementReferenceException,
+                                        TimeoutException,
+                                        ElementClickInterceptedException)
 from time import sleep
 from random import uniform
 import os
@@ -34,8 +37,17 @@ def human_type(element, text):
         sleep(uniform(0.05, 0.2))
 
 
-def human_click(driver, element):
-    ActionChains(driver).move_to_element(element).pause(uniform(0.3, 0.8)).click().perform()
+def human_click(driver, element, retries=3):
+    for attempt in range(1, retries + 1):
+        try:
+            ActionChains(driver).move_to_element(element).pause(uniform(0.3, 0.8)).click().perform()
+            return
+        except (ElementClickInterceptedException, StaleElementReferenceException) as e:
+            print(f"    Click blocked/stale (attempt {attempt}/{retries}): {e.__class__.__name__}")
+            sleep(uniform(1, 2))
+            # if it's stale, the caller's element reference is dead -- can't recover it here,
+            # so this mainly helps with "intercepted" cases where the same element is still valid
+    raise TimeoutException(f"Could not click element after {retries} attempts")
 
 
 def clean_filename(name: str) -> str:
@@ -237,6 +249,23 @@ class ParliamentScraper:
             "downloadPath": path
         })
 
+    def click_download_with_retry(self, panel_name, j, retries=3):
+        for attempt in range(1, retries + 1):
+            try:
+                panel_table = self.driver.find_element(
+                    By.XPATH,
+                    f"//div[contains(@class,'panel-heading') and contains(normalize-space(text()),"
+                    f"'{panel_name}')]/following-sibling::table"
+                )
+                files = panel_table.find_elements(By.CSS_SELECTOR, ".fa.fa-download")
+                human_click(self.driver, files[j])
+                return True
+            except (StaleElementReferenceException, ElementClickInterceptedException, IndexError) as e:
+                print(f"    Retry {attempt}/{retries} for download click: {e.__class__.__name__}")
+                sleep(uniform(1, 2))
+        print(f"    Giving up on file {j} in '{panel_name}' after {retries} attempts")
+        return False
+
     def download_docs(self, base_dir: str = DOWNLOAD_PATH):
         self.wait.until(ec.presence_of_element_located((By.CSS_SELECTOR, ".td-action")))
         total_items = len(self.driver.find_elements(By.CSS_SELECTOR, ".td-action"))
@@ -293,18 +322,10 @@ class ParliamentScraper:
                 print(f"  Found {total_files} file(s) under '{panel_name}' for item {i} -> {folder_name}")
 
                 for j in range(total_files):
-                    panel_table = self.driver.find_element(
-                        By.XPATH,
-                        f"//div[contains(@class,'panel-heading') and contains(normalize-space(text()),"
-                        f"'{panel_name}')]/following-sibling::table"
-                    )
-
-                    files = panel_table.find_elements(By.CSS_SELECTOR, ".fa.fa-download")
-
                     # check files before download
                     before_download = set(os.listdir(item_folder))
-
-                    human_click(self.driver, files[j])
+                    if not self.click_download_with_retry(panel_name, j):
+                        continue  # skip this file, move to the next one, don't crash the scraper
 
                     sleep(uniform(2, 3))
 
