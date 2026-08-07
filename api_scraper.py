@@ -1,9 +1,7 @@
 import os
 import re
-import uuid
 from time import sleep
 from random import uniform
-from datetime import datetime, timezone
 
 import requests
 from dotenv import load_dotenv
@@ -15,11 +13,6 @@ from app.crud import (
     create_agenda_item,
     document_exists,
     create_document,
-)
-from app.status import (
-    create_job,
-    update_job,
-    get_job,
 )
 
 load_dotenv()
@@ -214,10 +207,6 @@ class ParliamentApiScraper:
 
             print(f"[{i}/{len(items)}] {title_text[:60]}")
 
-            if hasattr(self, "job_id") and i % 5 == 0:
-                update_job(self.db, self.job_id, status="running",
-                           message=f"Processing item {i}/{len(items)}: {title_text[:60]}")
-
             try:
                 _, all_docs = self.get_item_detail(item_id)
             except Exception as e:
@@ -239,36 +228,10 @@ class ParliamentApiScraper:
 
             sleep(uniform(0.2, 0.5))
 
-    def run(self, base_dir: str = DOWNLOAD_PATH, job_id: str = None):
-        job_id = job_id or str(uuid.uuid4())
-        create_job(self.db, job_id)
-        self.job_id = job_id
-
-        try:
-            update_job(self.db, job_id, status="running", message="Logging in...")
-            self.login()
-
-            update_job(self.db, job_id, status="running", message="Fetching latest assembly...")
-            self.choose_latest_assembly()
-
-            update_job(self.db, job_id, status="running",
-                       message=f"Downloading documents for {self.assembly.name}...")
-            self.download_docs(base_dir)
-
-            update_job(self.db, job_id, status="finished",
-                       message=f"Completed: {self.assembly.name}")
-
-        except Exception as e:
-            update_job(self.db, job_id, status="failed", message=str(e))
-            raise
-
-        finally:
-            job = get_job(self.db, job_id)
-            if job:
-                job.finished_at = datetime.now(timezone.utc)
-                self.db.commit()
-
-        return job_id
+    def run(self, base_dir: str = DOWNLOAD_PATH):
+        self.login()
+        self.choose_latest_assembly()
+        self.download_docs(base_dir)
 
 
 if __name__ == "__main__":
