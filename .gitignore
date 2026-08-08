@@ -7,4 +7,6 @@ lib/
 include/
 .DS_Store
 .idea/
-*.db
+*.dbapp/test_downloads/
+test_downloads/
+jobs.db

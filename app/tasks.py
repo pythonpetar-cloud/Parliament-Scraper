@@ -1,4 +1,5 @@
 from scraper import ParliamentScraper, rename_all, DOWNLOAD_PATH
+from api_scraper import ParliamentApiScraper
 from app.status import update_job
 from app.database import SessionLocal
 from selenium.common.exceptions import (NoSuchElementException,
@@ -57,3 +58,106 @@ def run_scraper(job_id):
                 pass
             rename_all(DOWNLOAD_PATH)
         db.close()
+        print(f"Job {job_id} process complete.")
+
+
+def run_api_scraper_for_assembly(job_id, sednica_id: int):
+    """Same as run_api_scraper, but scrapes a specific assembly (by its
+    sednica id from the site) instead of always the latest one."""
+    db = SessionLocal()
+    bot = None
+
+    try:
+        bot = ParliamentApiScraper(db)
+        bot.login()
+
+        update_job(
+            db,
+            job_id,
+            "logging_in",
+            "Logging into parliament website"
+        )
+
+        assemblies = bot.list_all_assemblies()
+        chosen = next((a for a in assemblies if a["id"] == sednica_id), None)
+        if chosen is None:
+            raise Exception(f"Assembly with id={sednica_id} not found in the latest results")
+
+        bot.select_assembly(chosen)
+
+        update_job(
+            db,
+            job_id,
+            "downloading",
+            f"Downloading documents for {bot.assembly.name}"
+        )
+
+        bot.download_docs()
+
+        update_job(
+            db,
+            job_id,
+            "finished",
+            "Download complete"
+        )
+    except Exception as e:
+
+        update_job(
+            db,
+            job_id,
+            "error",
+            str(e)
+        )
+
+    finally:
+        db.close()
+        print(f"Job {job_id} process complete.")
+
+
+def run_api_scraper(job_id):
+    """Same flow as run_scraper, but using the REST-API-based scraper instead
+    of Selenium. No browser to clean up, no filenames to rename -- the API
+    already returns clean names."""
+    db = SessionLocal()
+    bot = None
+
+    try:
+        bot = ParliamentApiScraper(db)
+        bot.login()
+
+        update_job(
+            db,
+            job_id,
+            "logging_in",
+            "Logging into parliament website"
+        )
+
+        bot.choose_latest_assembly()
+
+        update_job(
+            db,
+            job_id,
+            "downloading",
+            "Downloading documents"
+        )
+
+        bot.download_docs()
+
+        update_job(
+            db,
+            job_id,
+            "finished",
+            "Download complete"
+        )
+    except Exception as e:
+
+        update_job(
+            db,
+            job_id,
+            "error",
+            str(e)
+        )
+
+    finally:
+        db.close()
+        print(f"Job {job_id} process complete.")

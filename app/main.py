@@ -3,8 +3,9 @@ import uuid
 from app.database import engine, get_db
 from app.models import Base
 from sqlalchemy.orm import Session
-from app.tasks import run_scraper
+from app.tasks import run_scraper, run_api_scraper, run_api_scraper_for_assembly
 from app.status import create_job, get_job
+from api_scraper import ParliamentApiScraper
 
 Base.metadata.create_all(bind=engine)
 
@@ -18,13 +19,41 @@ def home():
     }
 
 
+@app.get("/assemblies")
+def list_assemblies(db: Session = Depends(get_db)):
+    """List ALL available assemblies (sessions) to choose from, newest first."""
+    bot = ParliamentApiScraper(db)
+    bot.login()
+    assemblies = bot.list_all_assemblies()
+    return [
+        {"id": a["id"], "naziv": a["naziv"], "brojSednice": a["brojSednice"],
+         "statusSednice": a["statusSednice"]}
+        for a in assemblies
+    ]
+
+
 @app.post("/start")
-def start_scraper(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def start_scraper(
+        background_tasks: BackgroundTasks,
+        use_api: bool = False,
+        sednica_id: int | None = None,
+        db: Session = Depends(get_db)
+):
     job_id = str(uuid.uuid4())
     create_job(db, job_id)
-    background_tasks.add_task(run_scraper, job_id)
+
+    if sednica_id is not None:
+        # Specific assembly requested -- only supported on the API scraper for now.
+        background_tasks.add_task(run_api_scraper_for_assembly, job_id, sednica_id)
+        scraper_used = "api"
+    else:
+        task = run_api_scraper if use_api else run_scraper
+        background_tasks.add_task(task, job_id)
+        scraper_used = "api" if use_api else "selenium"
+
     return {
-        "job_id": job_id
+        "job_id": job_id,
+        "scraper": scraper_used
     }
 
 

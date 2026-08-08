@@ -26,12 +26,3 @@ def get_db():
         yield db
     finally:
         db.close()
-
-
-print("DATABASE URL:", engine.url)
-print("DATABASE FILE:", Path(engine.url.database).resolve())
-
-print(
-    "TABLES:",
-    inspect(engine).get_table_names()
-)
