@@ -99,28 +99,56 @@ class ParliamentApiScraper:
 
     # ---- Sessions / assemblies ------------------------------------------
 
-    def choose_latest_assembly(self):
+    def list_assemblies(self, page: int = 1, limit: int = 10):
+        """Fetch one page of sessions from the API (newest first),
+        with placeholder/dummy entries filtered out."""
         search_url = f"{BASE_URL}/wo/ep/public/sednica/search"
-        params = {"page": 1, "limit": 10, "sorting": "datumPlaniranogPocetka:desc"}
+        params = {"page": page, "limit": limit, "sorting": "datumPlaniranogPocetka:desc"}
 
         resp = with_retries(self.session.get, search_url, params=params, timeout=15)
         resp.raise_for_status()
         data = resp.json()
 
-        # Filter out placeholder/dummy sessions (statusSednice == U_PRIPREMI with id 1000000-style)
-        real_results = [r for r in data.get("results", []) if r.get("statusSednice") != "U_PRIPREMI"]
-        if not real_results:
-            raise Exception("No real assemblies found")
+        results = [r for r in data.get("results", []) if r.get("statusSednice") != "U_PRIPREMI"]
+        return results, data.get("total", len(results))
 
-        latest = real_results[0]
-        name = latest["naziv"]
+    def list_all_assemblies(self, page_size: int = 25):
+        """Fetch every assembly across all pages, not just the first 10.
+        Uses the API's own 'total' count to know when to stop."""
+        all_results = []
+        page = 1
+
+        while True:
+            results, total = self.list_assemblies(page=page, limit=page_size)
+            all_results.extend(results)
+
+            if len(all_results) >= total or not results:
+                break
+
+            page += 1
+            sleep(uniform(0.2, 0.5))  # be polite, don't hammer the endpoint
+
+        return all_results
+
+    def select_assembly(self, sednica: dict):
+        """Set self.assembly / self._current_sednica_id from a session dict
+        (one entry from list_assemblies()), creating the DB row if needed."""
+        name = sednica["naziv"]
 
         self.assembly = get_assembly(self.db, name)
         if self.assembly is None:
             self.assembly = create_assembly(self.db, name)
 
-        self._current_sednica_id = latest["id"]
+        self._current_sednica_id = sednica["id"]
         return self.assembly
+
+    def choose_latest_assembly(self):
+        """Convenience wrapper: pick the most recent real assembly."""
+        assemblies, _ = self.list_assemblies()
+        if not assemblies:
+            raise Exception("No real assemblies found")
+
+        return self.select_assembly(assemblies[0])
 
     # ---- Agenda items -----------------------------------------------------
 
@@ -183,6 +211,15 @@ class ParliamentApiScraper:
     # ---- Main flow --------------------------------------------------------
 
     def download_docs(self, base_dir: str = DOWNLOAD_PATH):
+        if self.assembly is None:
+            raise Exception("No assembly selected -- call choose_latest_assembly() first")
+
+        # One subfolder per assembly, so multiple sessions can coexist and be
+        # picked from later (e.g. "XIX седница Скупштине Града Новог Сада").
+        assembly_folder = sanitize_filename(self.assembly.name, max_bytes=150)
+        assembly_dir = os.path.join(base_dir, assembly_folder)
+        os.makedirs(assembly_dir, exist_ok=True)
+
         items = self.get_agenda_items()
         print(f"Found {len(items)} agenda items.")
 
@@ -194,7 +231,7 @@ class ParliamentApiScraper:
                 continue
 
             folder_name = f"{i}. {sanitize_filename(title_text, max_bytes=200 - len(str(i)) - 1)}"
-            item_folder = os.path.join(base_dir, folder_name)
+            item_folder = os.path.join(assembly_dir, folder_name)
             os.makedirs(item_folder, exist_ok=True)
 
             # Full, untruncated title saved separately since the folder name may be shortened.
