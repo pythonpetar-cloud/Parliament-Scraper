@@ -1,5 +1,5 @@
-from scraper import ParliamentScraper, rename_all, DOWNLOAD_PATH
-from api_scraper import ParliamentApiScraper
+from app.scraper import ParliamentScraper, rename_all, DOWNLOAD_PATH
+from app.api_scraper import ParliamentApiScraper
 from app.status import update_job
 from app.database import SessionLocal
 from selenium.common.exceptions import (NoSuchElementException,

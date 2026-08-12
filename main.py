@@ -1,4 +1,4 @@
-from scraper import ParliamentScraper, rename_all, DOWNLOAD_PATH
+from app.scraper import ParliamentScraper, rename_all, DOWNLOAD_PATH
 from time import sleep
 from random import uniform
 from app.database import SessionLocal

@@ -5,7 +5,7 @@ from app.models import Base
 from sqlalchemy.orm import Session
 from app.tasks import run_scraper, run_api_scraper, run_api_scraper_for_assembly
 from app.status import create_job, get_job
-from api_scraper import ParliamentApiScraper
+from app.api_scraper import ParliamentApiScraper
 
 Base.metadata.create_all(bind=engine)
 
