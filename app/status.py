@@ -1,5 +1,8 @@
+from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from app.models import Job
+
+TERMINAL_STATUSES = {"finished", "error"}
 
 
 def create_job(db: Session, job_id: str):
@@ -20,6 +23,8 @@ def update_job(db: Session, job_id: str, status: str, message: str = ""):
     if job:
         job.status = status
         job.message = message
+        if status in TERMINAL_STATUSES and job.finished_at is None:
+            job.finished_at = datetime.now(timezone.utc)
         db.commit()
         db.refresh(job)
     return job
