@@ -51,7 +51,9 @@ def with_retries(func, *args, retries=3, delay=3, **kwargs):
 
 
 def sanitize_filename(name: str, max_bytes: int = 200) -> str:
-    """Strip illegal characters and truncate to a safe byte length for the filesystem."""
+    """Strip illegal characters and truncate to a safe byte length for the
+    filesystem. Keeps document-type prefixes like 'O - ' (Odluka/decision)
+    or 'I - ' (Izveštaj/report) intact -- these are meaningful codes, not noise."""
     name = re.sub(r'[\\/*?:"<>|]', "", name)
     name = re.sub(r'\s+', " ", name).strip()
 
@@ -150,6 +152,47 @@ class ParliamentApiScraper:
 
         return self.select_assembly(assemblies[0])
 
+    def scrape_all_assemblies(self, base_dir: str = DOWNLOAD_PATH,
+                              progress_callback=None):
+        """Backfill engine: iterate through every historic assembly and scrape
+        each one's agenda items/documents. Failures on one assembly are
+        logged and skipped, not fatal to the whole run.
+
+        progress_callback(current_index, total, assembly_name) is called
+        before each assembly starts, if provided -- useful for job status
+        updates without coupling this method to the job-tracking system.
+        """
+        assemblies = self.list_all_assemblies()
+        total = len(assemblies)
+        print(f"Found {total} historic assemblies to scrape.")
+
+        summary = {"total": total, "succeeded": [], "failed": []}
+
+        for idx, sednica in enumerate(assemblies, start=1):
+            name = sednica["naziv"]
+            print(f"\n[{idx}/{total}] {name}")
+
+            if progress_callback:
+                try:
+                    progress_callback(idx, total, name)
+                except Exception as e:
+                    print(f"  Progress callback failed (non-fatal): {e}")
+
+            try:
+                self.select_assembly(sednica)
+                self.download_docs(base_dir)
+                summary["succeeded"].append(name)
+            except Exception as e:
+                print(f"  ERROR scraping assembly '{name}': {e}")
+                summary["failed"].append({"assembly": name, "error": str(e)})
+                continue
+
+            sleep(uniform(0.5, 1.2))  # be polite between assemblies
+
+        print(f"\n=== Backfill complete: {len(summary['succeeded'])}/{total} "
+              f"succeeded, {len(summary['failed'])} failed ===")
+        return summary
+
     # ---- Agenda items -----------------------------------------------------
 
     def get_agenda_items(self):
@@ -176,7 +219,7 @@ class ParliamentApiScraper:
 
     def download_document(self, doc: dict, out_dir: str) -> str:
         doc_id = doc["id"]
-        filename = f"{doc['name']}.{doc['format']}"
+        filename = f"{sanitize_filename(doc['name'])}.{doc['format']}"
         out_path = os.path.join(out_dir, filename)
 
         expected_size = doc.get("versionSize")
@@ -227,9 +270,10 @@ class ParliamentApiScraper:
             item_id = item["id"]
             title_text = item["naziv"]
 
-            if not item.get("postojeDokumentiZaTacku"):
-                continue
-
+            # Always create the folder + title.txt + DB record, regardless
+            # of whether this item has any documents -- keeps the on-disk
+            # structure representing the full agenda, not just items with
+            # downloadable files.
             folder_name = f"{i}. {sanitize_filename(title_text, max_bytes=200 - len(str(i)) - 1)}"
             item_folder = os.path.join(assembly_dir, folder_name)
             os.makedirs(item_folder, exist_ok=True)
@@ -244,6 +288,10 @@ class ParliamentApiScraper:
 
             print(f"[{i}/{len(items)}] {title_text[:60]}")
 
+            if not item.get("postojeDokumentiZaTacku"):
+                print("  No documents for this item -- folder created, nothing to download.")
+                continue
+
             try:
                 _, all_docs = self.get_item_detail(item_id)
             except Exception as e:
@@ -251,14 +299,18 @@ class ParliamentApiScraper:
                 continue
 
             for doc in all_docs:
-                filename = f"{doc['name']}.{doc['format']}"
+                filename = f"{sanitize_filename(doc['name'])}.{doc['format']}"
                 try:
                     self.download_document(doc, item_folder)
                 except Exception:
                     continue  # already logged inside download_document
 
                 if not document_exists(self.db, agenda.id, filename):
-                    storage_path = f"{self.assembly.id}/{agenda.number}/{filename}"
+                    # Store the real relative path (from base_dir) so the file
+                    # can actually be found again later, e.g. for serving downloads.
+                    storage_path = os.path.relpath(
+                        os.path.join(item_folder, filename), base_dir
+                    )
                     create_document(self.db, agenda.id, filename, storage_path)
 
                 sleep(uniform(0.3, 0.8))
