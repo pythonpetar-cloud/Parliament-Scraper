@@ -16,7 +16,6 @@ from app.crud import (
 )
 
 load_dotenv()
-
 BASE_URL = "https://esednica.novisad.rs"
 LOGIN_PATH = "/wo/auth"
 

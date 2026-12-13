@@ -161,3 +161,52 @@ def run_api_scraper(job_id):
     finally:
         db.close()
         print(f"Job {job_id} process complete.")
+
+
+def run_api_scraper_backfill(job_id):
+    """Backfill engine: scrape every historic assembly, not just the latest.
+    Uses ParliamentApiScraper.scrape_all_assemblies(), reporting progress
+    into the job's message as it moves through each assembly."""
+    db = SessionLocal()
+    bot = None
+
+    try:
+        bot = ParliamentApiScraper(db)
+        bot.login()
+
+        update_job(
+            db,
+            job_id,
+            "logging_in",
+            "Logging into parliament website"
+        )
+
+        def report_progress(idx, total, name):
+            update_job(
+                db,
+                job_id,
+                "downloading",
+                f"Assembly {idx}/{total}: {name}"
+            )
+
+        summary = bot.scrape_all_assemblies(progress_callback=report_progress)
+
+        update_job(
+            db,
+            job_id,
+            "finished",
+            f"Backfill complete: {len(summary['succeeded'])}/{summary['total']} "
+            f"assemblies succeeded, {len(summary['failed'])} failed"
+        )
+    except Exception as e:
+
+        update_job(
+            db,
+            job_id,
+            "error",
+            str(e)
+        )
+
+    finally:
+        db.close()
+        print(f"Job {job_id} process complete.")
