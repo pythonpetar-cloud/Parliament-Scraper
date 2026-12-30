@@ -1,5 +1,6 @@
 from fastapi import FastAPI, BackgroundTasks, Depends
 import uuid
+from datetime import date
 from app.database import engine, get_db
 from app.models import Base
 from sqlalchemy.orm import Session
@@ -60,15 +61,18 @@ def start_scraper(
 @app.post("/backfill")
 def start_backfill(
         background_tasks: BackgroundTasks,
+        date_from: date | None = None,
+        date_to: date | None = None,
         db: Session = Depends(get_db)
 ):
-    """Scrape every historic assembly, not just the latest. This can take a
+    """Scrape every historic assembly, not just the latest. Limit the range
+    with date_from / date_to (YYYY-MM-DD, inclusive). This can take a
     while depending on how many sessions exist -- track progress via
     /status/{job_id}, which reports which assembly is currently being
     processed."""
     job_id = str(uuid.uuid4())
     create_job(db, job_id)
-    background_tasks.add_task(run_api_scraper_backfill, job_id)
+    background_tasks.add_task(run_api_scraper_backfill, job_id, date_from, date_to)
 
     return {
         "job_id": job_id,
