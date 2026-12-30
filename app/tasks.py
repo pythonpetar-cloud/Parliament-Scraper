@@ -1,3 +1,5 @@
+from datetime import date
+
 from app.scraper import ParliamentScraper, rename_all, DOWNLOAD_PATH
 from app.api_scraper import ParliamentApiScraper
 from app.status import update_job
@@ -148,6 +150,62 @@ def run_api_scraper(job_id):
             job_id,
             "finished",
             "Download complete"
+        )
+    except Exception as e:
+
+        update_job(
+            db,
+            job_id,
+            "error",
+            str(e)
+        )
+
+    finally:
+        db.close()
+        print(f"Job {job_id} process complete.")
+
+
+def run_api_scraper_backfill(job_id, date_from: date | None = None,
+                             date_to: date | None = None):
+    """Backfill engine: scrape every historic assembly, not just the latest,
+    optionally limited to a date range.
+    Uses ParliamentApiScraper.scrape_all_assemblies(), reporting progress
+    into the job's message as it moves through each assembly."""
+    db = SessionLocal()
+    bot = None
+
+    try:
+        bot = ParliamentApiScraper(db)
+        bot.login()
+
+        update_job(
+            db,
+            job_id,
+            "logging_in",
+            "Logging into parliament website"
+        )
+
+        def report_progress(idx, total, name):
+            update_job(
+                db,
+                job_id,
+                "downloading",
+                f"Assembly {idx}/{total}: {name}"
+            )
+
+        summary = bot.scrape_all_assemblies(
+            progress_callback=report_progress,
+            date_from=date_from,
+            date_to=date_to
+        )
+
+        update_job(
+            db,
+            job_id,
+            "finished",
+            f"Backfill complete: {len(summary['succeeded'])}/{summary['total']} "
+            f"assemblies succeeded, {len(summary['failed'])} failed; "
+            f"{summary['documents']} documents, {len(summary['errors'])} errors"
         )
     except Exception as e:
 

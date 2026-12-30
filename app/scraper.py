@@ -93,6 +93,8 @@ def sanitize_filename(name: str, max_bytes: int = 200) -> str:
 
 class ParliamentScraper:
     def __init__(self, db=None):
+        self.wait = None
+        self.driver = None
         self.db = db
         self.start_browser()
         self.assembly = None

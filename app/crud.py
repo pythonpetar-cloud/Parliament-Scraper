@@ -89,3 +89,17 @@ def create_document(
     db.refresh(document)
 
     return document
+
+
+def update_document_path(
+        db: Session,
+        agenda_item_id: int,
+        filename: str,
+        storage_path: str
+) -> None:
+    """Point an existing document row at where the file is stored now."""
+    db.query(Document).filter(
+        Document.agenda_item_id == agenda_item_id,
+        Document.filename == filename
+    ).update({"storage_path": storage_path})
+    db.commit()

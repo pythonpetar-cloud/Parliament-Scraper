@@ -92,6 +92,12 @@ curl -X POST "http://localhost:8000/start?use_api=true"
 curl http://localhost:8000/status/{job_id}
 ```
 
+Scrape all assemblies in a date range (both dates optional, inclusive):
+
+```bash
+curl -X POST "http://localhost:8000/backfill?date_from=2022-01-01"
+```
+
 ## What I learned
 
 This project started as browser automation and turned into an exercise in API
